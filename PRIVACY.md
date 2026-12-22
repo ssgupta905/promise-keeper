@@ -12,6 +12,7 @@ leaves Atlassian: the app declares no egress, and it is designed for Runs on Atl
 | `pk_forecasts` | The last forecast for a work item: its date, confidence and the reasons, so the page can draw without rereading all of Jira |
 | `pk_events` | What the app did: a promise added, a delivery recorded, a comment posted (with the comment's id, so Reset can remove it) |
 | `pk_state` | Where the seeder got to, and when the app last rechecked |
+| `pk_notifications` | One claim per promise and status change, so the owner comment is posted once however many rechecks notice the change. It holds no personal data |
 
 The app keeps one user reference: the Atlassian account id of the person who recorded a promise, so
 it knows who to @mention when that promise turns at risk. It stores no names, no email addresses, no
@@ -23,6 +24,11 @@ The demo workspace's customers are invented.
 Through `read:jira-work`: work items and their children, their summary, status, due date, resolution
 date, priority, releases and parent, and their changelog for the last 30 days. It reads nothing
 else.
+
+Jira also tells the app when a work item is updated, so it can recheck the promises that depend on
+it. An update to a work item no promise depends on is dropped at the first lookup. When the Promise
+Clerk looks for the work item an email is about, the search runs as you, so it only finds work items
+you can see.
 
 ## What the app writes
 
@@ -44,9 +50,15 @@ it.
 
 ## AI
 
-The Promise Clerk is a `rovo:agent`. It runs on Atlassian's Rovo, and it can only see what its three
-actions return: promises, their status, and the facts behind an update. It has no other access to
-your site's data, and the app makes no calls to any model itself.
+The Promise Clerk is a `rovo:agent`. It runs on Atlassian's Rovo, and it can only see what its six
+actions return: promises, their status, the facts behind an update, what is promised on one work
+item, and the work items a search finds for you. One action records a promise, and Rovo shows you a review card to confirm before it
+runs. Text you paste into the chat is handled by Atlassian Rovo under Atlassian's own terms; the app
+stores only the fields you confirm. The app makes no calls to any model itself.
+
+The three read actions are also declared as MCP tools. They are off by default. If a site admin turns
+them on in Atlassian Administration, an MCP client that admin connects can read the same results.
+Nothing is written through them.
 
 ## Support
 

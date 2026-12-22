@@ -7,6 +7,7 @@
  */
 import { forecast } from '../core/forecast';
 import { riskComment } from '../core/messages';
+import { notificationKey, postOnce } from '../core/notify';
 import { deliveryToRecord, promiseStatus, shouldNotify } from '../core/status';
 import type { Customer, Forecast, StatusResult } from '../core/types';
 import type { PromiseEntry } from '../core/rollups';
@@ -14,9 +15,11 @@ import { postRiskComment } from '../jira/comment';
 import { loadForecastInputs } from '../jira/read';
 import type { Actor } from '../jira/api';
 import {
+  claimNotification,
   listCustomers,
   listPromises,
   logEvent,
+  releaseNotification,
   promisesForWorkItem,
   saveForecast,
   setPromiseStatus,
@@ -52,6 +55,9 @@ interface RecomputeOptions {
   promises?: StoredPromise[];
   customers?: Customer[];
   asOf?: string;
+  /** Swapped out in tests. In the app these are the `pk_notifications` claim and its release. */
+  claim?: (key: string) => Promise<boolean>;
+  release?: (key: string) => Promise<void>;
 }
 
 /**
@@ -131,20 +137,34 @@ export async function recompute(
             asOf,
           });
           if (comment) {
-            const commentId = await postRiskComment(as, key, {
-              mentionAccountId: comment.mentionAccountId,
-              text: comment.text,
-              footer: COMMENT_FOOTER,
+            // Claimed before it is posted. Every path that can notice this change - hourly,
+            // Recheck now, Simulate slip, opening the panel or the page, and the work-item-updated
+            // event - comes through here, and only the invocation that wins the claim comments.
+            const commentId = await postOnce({
+              key: notificationKey(promise.id, promise.notifiedStatus, status.status),
+              claim: options.claim ?? claimNotification,
+              release: options.release ?? releaseNotification,
+              post: async () =>
+                postRiskComment(as, key, {
+                  mentionAccountId: comment.mentionAccountId,
+                  text: comment.text,
+                  footer: COMMENT_FOOTER,
+                }),
             });
-            await setPromiseStatus(promise.id, status.status, status.status);
-            await logEvent({
-              kind: 'risk_raised',
-              promiseId: promise.id,
-              workItemKey: key,
-              commentId,
-              detail: comment.text,
-            });
-            result.posted.push({ promiseId: promise.id, workItemKey: key, text: comment.text, commentId });
+            if (commentId === undefined) {
+              // Another invocation got there first; record the status and say nothing.
+              await setPromiseStatus(promise.id, status.status, status.status);
+            } else {
+              await setPromiseStatus(promise.id, status.status, status.status);
+              await logEvent({
+                kind: 'risk_raised',
+                promiseId: promise.id,
+                workItemKey: key,
+                commentId,
+                detail: comment.text,
+              });
+              result.posted.push({ promiseId: promise.id, workItemKey: key, text: comment.text, commentId });
+            }
           } else {
             await setPromiseStatus(promise.id, status.status);
           }

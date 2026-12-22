@@ -35,7 +35,7 @@ import ForgeReconciler, {
   useForm,
   useProductContext,
 } from '@forge/react';
-import { invoke } from '@forge/bridge';
+import { invoke, rovo } from '@forge/bridge';
 import {
   Card,
   ConfidenceLozenge,
@@ -438,6 +438,42 @@ const ForecastBlock = ({ panel }: { panel: PanelView }): JSX.Element | null => {
   );
 };
 
+/**
+ * Opens the Rovo chat sidebar on Promise Clerk, with the work item already named, so the account
+ * owner can paste the email or call note instead of filling in the form. The agent reads out who was
+ * promised what, by when and how firmly, shows it back, and records it once the person confirms.
+ *
+ * The open call did not settle while the chat stayed open when this was tried on 20 Dec, so nothing
+ * is chained after it: the button fires and forgets, and only a failure is reported.
+ */
+const CaptureFromMessage = ({ workItemKey, summary }: { workItemKey: string; summary: string }): JSX.Element => {
+  const [problem, setProblem] = useState<string>();
+  const open = (): void => {
+    setProblem(undefined);
+    void rovo
+      .open({
+        type: 'forge',
+        agentName: 'Promise Clerk',
+        agentKey: 'promise-clerk',
+        prompt:
+          `I want to record a promise we made to a customer. The work item that delivers it is ` +
+          `${workItemKey} (${summary}). Here is the email or call note it came from — read it, show me ` +
+          `what you would record, and record it once I confirm:\n\n`,
+      })
+      .catch((error: unknown) => {
+        setProblem(`Rovo chat could not be opened: ${error instanceof Error ? error.message : String(error)}`);
+      });
+  };
+  return (
+    <Stack space="space.050">
+      <Button appearance="default" onClick={open}>
+        Capture from an email or call note
+      </Button>
+      {problem ? <Problems problems={[problem]} title="Rovo chat did not open" /> : null}
+    </Stack>
+  );
+};
+
 const Panel = (): JSX.Element => {
   const context = useProductContext();
   const workItemKey = context?.extension?.issue?.key as string | undefined;
@@ -447,6 +483,9 @@ const Panel = (): JSX.Element => {
   const [adding, setAdding] = useState(false);
   const [drafting, setDrafting] = useState<PromiseView>();
   const [newDateFor, setNewDateFor] = useState<PromiseView>();
+  // Undefined until we know; the capture button only appears once Rovo says yes, so a site without
+  // Rovo never sees a button that cannot work.
+  const [rovoReady, setRovoReady] = useState<boolean>();
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -463,6 +502,13 @@ const Panel = (): JSX.Element => {
   useEffect(() => {
     if (workItemKey) void load();
   }, [workItemKey, load]);
+
+  useEffect(() => {
+    rovo
+      .isEnabled()
+      .then(setRovoReady)
+      .catch(() => setRovoReady(false));
+  }, []);
 
   if (!workItemKey) return <Spinner label="Opening Promise Keeper" />;
   if (failure) {
@@ -498,11 +544,14 @@ const Panel = (): JSX.Element => {
           <Text size="small" color="color.text.subtle">
             Add the promise a salesperson made that this work item keeps, and Promise Keeper will watch the dates for you.
           </Text>
-          <Box>
+          <Inline space="space.100" shouldWrap alignBlock="start">
             <Button appearance="primary" onClick={() => setAdding(true)}>
               Add promise
             </Button>
-          </Box>
+            {rovoReady ? (
+              <CaptureFromMessage workItemKey={workItemKey} summary={panel.forecast?.summary ?? workItemKey} />
+            ) : null}
+          </Inline>
         </Stack>
       ) : (
         <Stack space="space.200">
@@ -519,10 +568,13 @@ const Panel = (): JSX.Element => {
               />
             ))}
           </Stack>
-          <Inline space="space.100" shouldWrap>
+          <Inline space="space.100" shouldWrap alignBlock="start">
             <Button appearance="primary" onClick={() => setAdding(true)}>
               Add promise
             </Button>
+            {rovoReady ? (
+              <CaptureFromMessage workItemKey={workItemKey} summary={panel.forecast?.summary ?? workItemKey} />
+            ) : null}
             <LoadingButton appearance="subtle" isLoading={busy} onClick={() => void load()}>
               Recheck now
             </LoadingButton>

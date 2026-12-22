@@ -87,8 +87,21 @@ export interface OverviewView {
   closed: PromiseView[];
   byWorkItem: WorkItemRevenueView[];
   keptVsBroken: { kept: number; keptLate: number; broken: number; months: Array<{ month: string; monthLabel: string; kept: number; keptLate: number; broken: number }> };
-  lastCheckedLabel?: string;
+  /** The last recheck as an instant ("2026-12-22T09:05:12Z"); the UI formats it in the reader's zone. */
+  lastCheckedIso?: string;
   problems: string[];
+  /**
+   * Promises whose work item Jira would not return. They score to nothing, so they appear in no
+   * total and no list; without this they could only be warned about, never dealt with.
+   */
+  unreadable: Array<{
+    id: string;
+    workItemKey: string;
+    customerName: string;
+    wording: string;
+    promisedDateLabel: string;
+    valueText: string;
+  }>;
 }
 
 const CONFIDENCE_LABEL: Record<Confidence, string> = {

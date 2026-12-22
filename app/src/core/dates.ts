@@ -22,6 +22,23 @@ export function maxDate(dates: ReadonlyArray<string | undefined>): string | unde
   return dates.reduce<string | undefined>((m, d) => (d !== undefined && (m === undefined || d > m) ? d : m), undefined);
 }
 
+/**
+ * A date and time a person reads: "22 Dec 2026, 14:35". `zone` says which clock the parts were read
+ * off, and a UTC reading is labelled so it is never passed off as the reader's own time.
+ * An unparseable input is returned unchanged rather than shown as "Invalid Date".
+ */
+export function formatMoment(iso: string, zone: 'local' | 'utc' = 'utc'): string {
+  const when = new Date(iso);
+  if (Number.isNaN(when.getTime())) return iso;
+  const local = zone === 'local';
+  const day = local ? when.getDate() : when.getUTCDate();
+  const month = local ? when.getMonth() : when.getUTCMonth();
+  const year = local ? when.getFullYear() : when.getUTCFullYear();
+  const hours = String(local ? when.getHours() : when.getUTCHours()).padStart(2, '0');
+  const minutes = String(local ? when.getMinutes() : when.getUTCMinutes()).padStart(2, '0');
+  return `${day} ${MONTHS[month]} ${year}, ${hours}:${minutes}${local ? '' : ' UTC'}`;
+}
+
 /** "29 Mar", or "29 Mar 2027" when the year differs from `asOf`'s. Unambiguous in every locale. */
 export function formatDay(date: string, asOf?: string): string {
   const [y, m, d] = date.slice(0, 10).split('-');

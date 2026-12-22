@@ -5,6 +5,7 @@
  * Nothing here sends anything to a customer. `draft-customer-update` returns the facts and the
  * rules for a draft; the account owner edits it and sends it.
  */
+import { looksLikeWorkItemKey } from '../core/capture';
 import { formatDay } from '../core/dates';
 import { customerUpdateFacts } from '../core/messages';
 import { formatMoney, promisesForCustomer, sortForAttention, valueLabel } from '../core/rollups';
@@ -12,7 +13,8 @@ import type { PromiseEntry } from '../core/rollups';
 import { promiseStatus } from '../core/status';
 import type { Customer, Forecast } from '../core/types';
 import { recompute, today, workItemsWithPromises } from '../engine/recompute';
-import { getPromise, listCustomers, listPromises } from '../db/store';
+import { searchJql } from '../jira/api';
+import { getPromise, listCustomers, listPromises, promisesForWorkItem } from '../db/store';
 import type { StoredPromise } from '../db/store';
 
 interface AgentContext {
@@ -166,6 +168,97 @@ export const draftCustomerUpdateAction = async (payload: Record<string, any>) =>
       ...(facts.renegotiatedFrom ? { renegotiatedFrom: formatDay(facts.renegotiatedFrom, ctx.asOf) } : {}),
     },
     reminder: 'Write the draft from these facts only. The account owner edits it and sends it; Promise Keeper never contacts a customer.',
+  };
+};
+
+/**
+ * Everything promised on one work item, for when the Promise Clerk is brought in from the Agents
+ * button on a work item rather than from chat.
+ *
+ * The message the agent gets there carries the work item's summary and description but not its key,
+ * so this accepts either: a key is used as given, a title is searched for. It only reads - `notify`
+ * is off, so opening the agent on a work item never posts a comment to anyone.
+ */
+export const promisesOnWorkItemAction = async (payload: Record<string, any>) => {
+  const asked = String(payload?.workItem ?? '').trim();
+  if (!asked) {
+    return { found: false, problem: 'no_work_item', message: 'Say which work item, by key or by title.' };
+  }
+
+  let workItemKey = asked.toUpperCase();
+  if (!looksLikeWorkItemKey(asked)) {
+    const phrase = asked.replace(/["\\\r\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+    try {
+      const found = await searchJql('user', `text ~ "${phrase}" ORDER BY updated DESC`, {
+        fields: 'summary',
+        maxResults: 5,
+        maxPages: 1,
+      });
+      const exact = found.find((issue) => String(issue.fields?.summary ?? '').trim().toLowerCase() === asked.toLowerCase());
+      const match = exact ?? found[0];
+      if (!match) {
+        return {
+          found: false,
+          problem: 'work_item_not_found',
+          message: `No work item matching "${asked}" could be found. Ask which work item is meant.`,
+        };
+      }
+      workItemKey = match.key;
+    } catch (error) {
+      return {
+        found: false,
+        problem: 'search_failed',
+        message: `Jira could not be searched: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
+  }
+
+  const promises = await promisesForWorkItem(workItemKey);
+  const customers = await listCustomers();
+  const result = await recompute('user', [workItemKey], { promises, customers, notify: false });
+  const forecast = result.forecasts.get(workItemKey);
+  const summary = result.summaries.get(workItemKey) ?? workItemKey;
+  const asOf = result.asOf;
+
+  if (promises.length === 0) {
+    return {
+      found: true,
+      workItem: { key: workItemKey, summary },
+      promiseCount: 0,
+      message: `No promise is recorded against ${workItemKey} (${summary}).`,
+      ...(result.problems.length ? { problems: result.problems.map((p) => p.message) } : {}),
+    };
+  }
+
+  const ctx: AgentContext = {
+    entries: result.entries,
+    forecasts: result.forecasts,
+    summaries: result.summaries,
+    customers,
+    asOf,
+    problems: result.problems.map((p) => p.message),
+  };
+  const needingAttention = result.entries.filter((e) => e.result.status === 'AT_RISK' || e.result.status === 'LATE');
+
+  return {
+    found: true,
+    workItem: { key: workItemKey, summary },
+    promiseCount: result.entries.length,
+    openValue: formatMoney(
+      result.entries
+        .filter((e) => ['ON_TRACK', 'AT_RISK', 'LATE', 'RENEGOTIATED'].includes(e.result.status))
+        .reduce((sum, e) => sum + (e.promise.valueAmount ?? 0), 0),
+    ),
+    forecast: {
+      date: forecast?.date ? formatDay(forecast.date, asOf) : 'no date yet',
+      confidence: forecast?.confidence ?? 'LOW',
+      why: forecast?.reasons.map((r) => r.text) ?? [],
+      workItemsBehindTheDate: forecast?.driver?.keys ?? [],
+      ...(forecast?.slipSignals.length ? { warnings: forecast.slipSignals.map((s) => s.text) } : {}),
+    },
+    needsAttention: needingAttention.length,
+    promises: sortForAttention(result.entries).map((entry) => describe(entry, ctx)),
+    ...(ctx.problems.length ? { problems: ctx.problems } : {}),
   };
 };
 

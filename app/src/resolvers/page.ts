@@ -6,15 +6,17 @@
  * them all, so the cost does not grow with the number of promises on the same work items.
  */
 import Resolver from '@forge/resolver';
+import { promisesOnMissingWorkItems } from '../core/capture';
 import { formatDay } from '../core/dates';
-import { atRiskSoon, formatMoney, keptVsBroken, openTotals, revenueByWorkItem, sortForAttention } from '../core/rollups';
+import { atRiskSoon, formatMoney, keptVsBroken, openTotals, revenueByWorkItem, sortForAttention, valueLabel } from '../core/rollups';
 import type { PromiseEntry } from '../core/rollups';
 import { isOpen } from '../core/rollups';
 import { DEMO_SPACE_KEY } from '../core/demo/dueDateWorkspace';
 import { recompute, today, workItemsWithPromises } from '../engine/recompute';
 import { listProjects } from '../jira/api';
+import { loadForecastInputs } from '../jira/read';
 import { readSeedState, resetStep, seedStep, seededPromiseTargets, simulateSlip, startSeed } from '../jira/seed';
-import { listCustomers, listForecasts, listPromises, setState, storageCounts } from '../db/store';
+import { deletePromise, getPromise, listCustomers, listForecasts, listPromises, logEvent, setState, storageCounts } from '../db/store';
 import { schemaStatus } from '../db/schema';
 import { toPromiseView } from '../shared/view';
 import type { OverviewView, PromiseView, WorkItemRevenueView } from '../shared/view';
@@ -23,6 +25,15 @@ const resolver = new Resolver();
 
 /** How many work items one page load rechecks. Everything beyond this waits for the hourly recheck. */
 const RECHECK_LIMIT = 40;
+
+/**
+ * Forge SQL hands DATETIME back as "2026-12-22 09:05:12", with no zone marker, and the app writes
+ * those in UTC. This makes it an instant the browser can turn into the reader's own clock.
+ */
+function toInstant(stored: string): string | undefined {
+  const match = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})/.exec(stored);
+  return match ? `${match[1]}T${match[2]}Z` : undefined;
+}
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthLabel = (month: string): string => {
@@ -70,6 +81,7 @@ export async function buildOverview(): Promise<OverviewView> {
   });
 
   const lastChecked = [...stored.values()].map((s) => s.computedAt).sort().at(-1);
+  const lastCheckedIso = lastChecked ? toInstant(String(lastChecked)) : undefined;
 
   return {
     asOf,
@@ -84,8 +96,16 @@ export async function buildOverview(): Promise<OverviewView> {
       broken: months.reduce((s, m) => s + m.broken, 0),
       months: months.map((m) => ({ ...m, monthLabel: monthLabel(m.month) })),
     },
-    ...(lastChecked ? { lastCheckedLabel: String(lastChecked).replace('T', ' ').slice(0, 16) } : {}),
+    ...(lastCheckedIso ? { lastCheckedIso } : {}),
     problems: result.problems.map((p) => p.message),
+    unreadable: promisesOnMissingWorkItems(promises, result.missing).map((promise) => ({
+      id: promise.id,
+      workItemKey: promise.workItemKey,
+      customerName: names.get(promise.customerId) ?? promise.customerId,
+      wording: promise.wording,
+      promisedDateLabel: formatDay(promise.promisedDate, asOf),
+      valueText: valueLabel(promise),
+    })),
   };
 }
 
@@ -155,6 +175,33 @@ resolver.define('simulateSlip', async () => {
 });
 
 resolver.define('resetStep', async () => resetStep('app'));
+
+/**
+ * Removes a promise whose work item Jira will not return. The work item is gone, so the panel that
+ * normally removes a promise can never be opened again; this is the only way out of that dead end.
+ * It refuses anything whose work item *can* still be read, so it can never be a back door around
+ * the panel.
+ */
+resolver.define('removeUnreadablePromise', async ({ payload }) => {
+  const promiseId = String((payload as any)?.promiseId ?? '');
+  const existing = await getPromise(promiseId);
+  if (!existing) return { ok: false, error: 'That promise is already gone.' };
+  const { missing } = await loadForecastInputs('user', [existing.workItemKey], today());
+  if (!missing.includes(existing.workItemKey)) {
+    return {
+      ok: false,
+      error: `${existing.workItemKey} can be read after all. Remove this promise from the Promise Keeper panel on that work item.`,
+    };
+  }
+  await deletePromise(promiseId);
+  await logEvent({
+    kind: 'promise_removed',
+    promiseId,
+    workItemKey: existing.workItemKey,
+    detail: `Removed because ${existing.workItemKey} could not be read from Jira.`,
+  });
+  return { ok: true, overview: await buildOverview() };
+});
 
 resolver.define('recheckAll', async () => {
   const promises = await listPromises();

@@ -329,6 +329,35 @@ export async function listEvents(kind?: string, limit = 50): Promise<EventRow[]>
   return result.rows;
 }
 
+/**
+ * Claims the right to post one owner comment. Returns true only for the caller whose INSERT won the
+ * primary key, so two invocations that notice the same change at the same moment cannot both
+ * comment. See `src/core/notify.ts` for why this is a claim and not a flag.
+ *
+ * A duplicate key is the expected answer, not an error, so it is the one failure this swallows -
+ * and only after checking it really is a duplicate.
+ */
+export async function claimNotification(key: string): Promise<boolean> {
+  await ensureSchema();
+  try {
+    await sql
+      .prepare('INSERT INTO pk_notifications (k, at) VALUES (?, ?)')
+      .bindParams(key.slice(0, 160), new Date().toISOString().slice(0, 19).replace('T', ' '))
+      .execute();
+    return true;
+  } catch (error) {
+    const detail = JSON.stringify(error ?? '');
+    if (detail.includes('ER_DUP_ENTRY') || detail.includes('Duplicate entry')) return false;
+    throw error;
+  }
+}
+
+/** Hands a claim back after the comment failed to post, so a retry can take it. */
+export async function releaseNotification(key: string): Promise<void> {
+  await ensureSchema();
+  await sql.prepare('DELETE FROM pk_notifications WHERE k = ?').bindParams(key.slice(0, 160)).execute();
+}
+
 export async function getState<T>(key: string): Promise<T | undefined> {
   await ensureSchema();
   const result = await sql.prepare<{ v: string | null }>('SELECT v FROM pk_state WHERE k = ?').bindParams(key).execute();
@@ -363,6 +392,10 @@ export async function deleteSimulatedRows(): Promise<{ promises: number; custome
   const promises = await sql.executeRaw('DELETE FROM pk_promises WHERE simulated = 1');
   const customers = await sql.executeRaw('DELETE FROM pk_customers WHERE simulated = 1');
   await sql.executeRaw('DELETE FROM pk_events');
+  // The demo workspace reuses the same promise ids every time it is loaded ("P1", "P2", ...), so a
+  // claim left over from the last Simulate slip would silence the next one. Reset clears them, and
+  // that is what makes Reset, Load demo workspace, Simulate slip give one comment every time.
+  await sql.executeRaw('DELETE FROM pk_notifications');
   return {
     promises: (promises.rows as unknown as { affectedRows?: number }).affectedRows ?? 0,
     customers: (customers.rows as unknown as { affectedRows?: number }).affectedRows ?? 0,

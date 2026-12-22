@@ -63,6 +63,16 @@ const CREATE_EVENTS = `CREATE TABLE IF NOT EXISTS pk_events (
   KEY pk_events_kind (kind)
 )`;
 
+/**
+ * One row per owner comment the app has claimed, keyed by promise and status change. The primary
+ * key is the lock: whichever invocation inserts the row first is the one that posts. See
+ * `src/core/notify.ts`.
+ */
+const CREATE_NOTIFICATIONS = `CREATE TABLE IF NOT EXISTS pk_notifications (
+  k VARCHAR(160) NOT NULL PRIMARY KEY,
+  at DATETIME NOT NULL
+)`;
+
 /** Small key/value rows: the seeding checkpoint, and when the app last rechecked everything. */
 const CREATE_STATE = `CREATE TABLE IF NOT EXISTS pk_state (
   k VARCHAR(64) NOT NULL PRIMARY KEY,
@@ -75,7 +85,8 @@ const migrations = migrationRunner
   .enqueue('v002_create_promises', CREATE_PROMISES)
   .enqueue('v003_create_forecasts', CREATE_FORECASTS)
   .enqueue('v004_create_events', CREATE_EVENTS)
-  .enqueue('v005_create_state', CREATE_STATE);
+  .enqueue('v005_create_state', CREATE_STATE)
+  .enqueue('v006_create_notifications', CREATE_NOTIFICATIONS);
 
 let inFlight: Promise<void> | undefined;
 

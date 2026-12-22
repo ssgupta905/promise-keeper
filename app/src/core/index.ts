@@ -5,4 +5,5 @@ export * from './status';
 export * from './rollups';
 export * from './messages';
 export * from './validate';
+export * from './capture';
 export * from './demo/demoWorkspace';

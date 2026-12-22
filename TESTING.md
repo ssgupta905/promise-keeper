@@ -4,8 +4,8 @@ Fifteen minutes, start to finish. Every number below is one the app computes, so
 rather than take my word for it. Privacy and data: [PRIVACY.md](PRIVACY.md).
 
 You need a Jira site where you are an admin, and one Jira space you are happy for the app to create
-about twenty work items in. Reset removes every one of them again. Rovo has to be on for step 6
-only; everything else, including the customer update draft, works without it.
+about twenty work items in. Reset removes every one of them again. Rovo has to be on for steps 6
+and 7; everything else, including the customer update draft, works without it.
 
 **About the dates.** The demo counts every date from the day you load it. The dates in this file are
 from a demo loaded on 22 December 2026: the SSO promise is 20 days out (11 Jan 2027), and the slip
@@ -106,21 +106,69 @@ Now check all three places:
 4. Ask: **Draft a customer update for Brightline Freight.** It writes the update from the facts the
    action returns, with no work item keys in it, and says the account owner should edit and send it.
 
+5. **Or assign it.** On the Single sign-on (SSO) work item, press **Agents** at the top right,
+   search for **Promise Clerk** and pick it. A session starts under *Agent sessions*. After the slip
+   it says Brightline Freight's $240k promise is **At risk**, with the forecast 14 days after the
+   promised date and the two work items that moved, and it asks whether to draft the customer
+   update. Before the slip it says On track and offers nothing. This uses Jira's agents on work
+   items: skip it if your site has no **Agents** button.
+
 If Rovo's own filter refuses a question before it reaches the agent, rephrase it; "What did we
 promise Brightline Freight?" works.
 
-## 7. Try it on your own work
+## 7. Let the Promise Clerk record one
+
+Capture is the step people skip, so the agent does the typing. This needs Rovo.
+
+1. Open the EU data residency work item, expand **Promises** and press **Capture from an email or
+   call note**. Rovo opens on Promise Clerk with the work item already named, and it asks for the
+   text.
+2. Paste:
+
+   > Hi Dana, confirming what we agreed on today's call: Kestrel Labs will have EU data residency by
+   > 30 April 2027. Their $75k expansion depends on it. Thanks, Sam
+
+3. It shows what it would record: Kestrel Labs, the promise quoted as it was written, 30 Apr 2027,
+   $75k expansion, and **Commitment**, with the word that decided it ("will"). Say yes.
+4. **Rovo asks you to confirm.** Its own review card lists every field. Nothing is stored until you
+   press **Confirm selected**.
+5. The agent reports **On track** with the forecast date. Both come from the engine, not from the
+   model. The collapsed panel on that work item now reads **2 promises · $440k · On track**.
+
+Three more to try: paste the same message again (it says the promise is already recorded and stores
+nothing); paste *"We hope to have SCIM sometime next quarter"* (it reads that as **Intent**, asks
+for a date and records nothing); paste *"Thanks for the great call today!"* (there is no promise to
+record). **Remove this promise** on the panel takes the test promise away again.
+
+## 8. Move a date yourself
+
+Step 5 used the app's own button. This is the same thing done by hand, and it shows that the app
+hears about it from Jira.
+
+1. Open the EU data residency work item. Its panel shows Maple Grid Energy's $365k promise,
+   **On track**.
+2. Change the work item's **Due date** in Jira to a date after the promised date on the panel
+   (three weeks later is plenty). Do not open Promise Keeper.
+3. Reload the work item after about half a minute. There is one new comment from Promise Keeper,
+   @mentioning you and giving the old and the new forecast, and the collapsed panel reads
+   **At risk**.
+4. Change another field on the same work item, a label for instance. No second comment appears.
+5. Put the due date back. The panel returns to On track.
+
+## 9. Try it on your own work
 
 The demo is not a special path. Open any work item of your own (one with child work items and due
 dates reads best), expand the **Promises** panel and press **Add promise**. Fill in the customer,
 what was promised, the date and the amount. The panel forecasts from that work item's own dates
 straight away.
 
-## 8. Put it back
+## 10. Put it back
 
 **Get started → Reset.** It deletes every work item the app created (children first), removes the
 comments it posted on work items it did not create, and clears its own rows. Your own promises and
-your own work items are left alone. The space is as you found it.
+your own work items are left alone. The space is as you found it. A promise you recorded yourself
+on a demo work item outlives that work item: the Promises page lists it, with a **Remove this
+promise** button.
 
 ## What you will not see
 

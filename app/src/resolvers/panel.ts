@@ -6,6 +6,7 @@
  * Every call recomputes from Jira, so a panel never shows a number a warm instance remembered.
  */
 import Resolver from '@forge/resolver';
+import { customerIdFromName } from '../core/capture';
 import { formatDay } from '../core/dates';
 import { customerUpdateFacts } from '../core/messages';
 import { panelSummary, valueLabel } from '../core/rollups';
@@ -79,7 +80,7 @@ resolver.define('addPromise', async ({ payload, context }) => {
   let customerId = String(input.customerId ?? '').trim();
   const newCustomerName = String(input.newCustomerName ?? '').trim();
   if (!customerId && newCustomerName) {
-    customerId = `c-${newCustomerName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}`;
+    customerId = customerIdFromName(newCustomerName);
     await saveCustomer({ id: customerId, name: newCustomerName });
   }
 

@@ -18,14 +18,23 @@ export const WorkItemLink = ({ workItemKey }: { workItemKey: string }): JSX.Elem
 
 export const WorkItemKeys = ({ keys }: { keys: readonly string[] }): JSX.Element | null => {
   if (keys.length === 0) return null;
+  // One flat row, with the separator as its own item, so the gap is the same on both sides of the
+  // dot. Nesting the dot beside its link gave it 2px on the left and 4px on the right, which read
+  // as "PROM-41· PROM-50".
+  const items: JSX.Element[] = [];
+  keys.forEach((key, index) => {
+    if (index > 0) {
+      items.push(
+        <Text key={`between-${key}`} size="small" color="color.text.subtlest">
+          ·
+        </Text>,
+      );
+    }
+    items.push(<WorkItemLink key={key} workItemKey={key} />);
+  });
   return (
-    <Inline space="space.050" shouldWrap alignBlock="center">
-      {keys.map((key, index) => (
-        <Inline key={key} space="space.025" alignBlock="center">
-          <WorkItemLink workItemKey={key} />
-          {index < keys.length - 1 ? <Text size="small">·</Text> : null}
-        </Inline>
-      ))}
+    <Inline space="space.075" shouldWrap alignBlock="center">
+      {items}
     </Inline>
   );
 };

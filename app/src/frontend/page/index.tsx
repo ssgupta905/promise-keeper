@@ -27,6 +27,7 @@ import ForgeReconciler, {
   Select,
   Spinner,
   Stack,
+  Strong,
   Tab,
   TabList,
   TabPanel,
@@ -36,7 +37,24 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { Card, ConfidenceLozenge, Failure, Field, Problems, StatusLozenge, WorkItemLink } from '../common';
+import { formatMoment } from '../../core/dates';
 import type { OverviewView, PromiseView } from '../../shared/view';
+
+/**
+ * This component runs in the reader's browser, so it can read their time zone. When the sandbox
+ * gives us one we show their own clock; when it does not, or when it only knows UTC, we show UTC
+ * and say so, rather than printing a UTC time as if it were theirs.
+ */
+function whenRechecked(iso: string): string {
+  let zone = '';
+  try {
+    zone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? '';
+  } catch {
+    zone = '';
+  }
+  const known = zone !== '' && zone !== 'UTC' && zone !== 'Etc/UTC';
+  return formatMoment(iso, known ? 'local' : 'utc');
+}
 
 interface SeedView {
   spaceKey: string;
@@ -144,6 +162,75 @@ const PROMISE_HEAD = {
   ],
 };
 
+/**
+ * Promises whose work item Jira will not return, each with a way out.
+ *
+ * Deleting the work item a promise hangs on used to leave the promise stranded: it scored to
+ * nothing, so it showed up in no list and no total, and the only thing the page could do was warn
+ * about it on every load. The panel that normally removes a promise lives on the work item, which
+ * no longer exists. This is the way out of that.
+ */
+const UnreadablePromises = ({
+  rows,
+  onRemoved,
+}: {
+  rows: OverviewView['unreadable'];
+  onRemoved: (overview: OverviewView) => void;
+}): JSX.Element | null => {
+  const [removing, setRemoving] = useState<string>();
+  const [failure, setFailure] = useState<string>();
+  if (rows.length === 0) return null;
+
+  const remove = async (promiseId: string): Promise<void> => {
+    setRemoving(promiseId);
+    setFailure(undefined);
+    try {
+      const response = (await invoke('removeUnreadablePromise', { promiseId })) as {
+        ok: boolean;
+        error?: string;
+        overview?: OverviewView;
+      };
+      if (response.ok && response.overview) onRemoved(response.overview);
+      else setFailure(response.error ?? 'That promise could not be removed.');
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : String(error));
+    } finally {
+      setRemoving(undefined);
+    }
+  };
+
+  return (
+    <SectionMessage appearance="warning" title="Some promises point at work that is no longer there">
+      <Stack space="space.150">
+        <Text size="small">
+          The work item behind each of these could not be read from Jira. It may have been deleted, or you may not have
+          permission to see it. They count towards no total until that is sorted out.
+        </Text>
+        {rows.map((row) => (
+          <Stack key={row.id} space="space.050">
+            <Text size="small">
+              <Strong>{row.customerName}</Strong> · {row.valueText} · promised {row.promisedDateLabel} · {row.workItemKey}
+            </Text>
+            <Text size="small" color="color.text.subtle">
+              {row.wording}
+            </Text>
+            <Box>
+              <LoadingButton
+                appearance="subtle"
+                isLoading={removing === row.id}
+                onClick={() => void remove(row.id)}
+              >
+                Remove this promise
+              </LoadingButton>
+            </Box>
+          </Stack>
+        ))}
+        {failure ? <Problems problems={[failure]} title="That did not work" /> : null}
+      </Stack>
+    </SectionMessage>
+  );
+};
+
 const PromisesTab = (): JSX.Element => {
   const [overview, setOverview] = useState<OverviewView>();
   const [failure, setFailure] = useState<string>();
@@ -182,15 +269,19 @@ const PromisesTab = (): JSX.Element => {
 
   if (!hasAny) {
     return (
-      <EmptyState
-        header="No promises recorded yet"
-        description="Open a work item, expand the Promise Keeper panel and add the promise it keeps. Or load the demo workspace from Get started to see the whole journey."
-      />
+      <Stack space="space.200">
+        <UnreadablePromises rows={overview.unreadable} onRemoved={setOverview} />
+        <EmptyState
+          header="No promises recorded yet"
+          description="Open a work item, expand the Promise Keeper panel and add the promise it keeps. Or load the demo workspace from Get started to see the whole journey."
+        />
+      </Stack>
     );
   }
 
   return (
     <Stack space="space.300">
+      <UnreadablePromises rows={overview.unreadable} onRemoved={setOverview} />
       <Problems problems={overview.problems} />
       <Inline space="space.150" shouldWrap>
         <Stat
@@ -279,9 +370,9 @@ const PromisesTab = (): JSX.Element => {
         </Stack>
       ) : null}
 
-      {overview.lastCheckedLabel ? (
+      {overview.lastCheckedIso ? (
         <Text size="small" color="color.text.subtlest">
-          Last rechecked {overview.lastCheckedLabel} UTC. The app also rechecks every hour.
+          Last rechecked {whenRechecked(overview.lastCheckedIso)}. The app also rechecks every hour.
         </Text>
       ) : null}
     </Stack>
@@ -471,7 +562,9 @@ const GetStartedTab = (): JSX.Element => {
         <Heading size="small">2. Load the demo workspace</Heading>
         <Text>
           Promise Keeper creates four pieces of work with their child work items, four invented customers and ten
-          promises worth $1.1M, in one space you choose. Everything it creates can be removed again with Reset.
+          promises, in one space you choose. Seven of the promises are still open and carry $1.1M between them; the
+          other three have closed already, one kept, one kept late and one broken. Everything it creates can be
+          removed again with Reset.
         </Text>
         {started?.spacesError ? <Problems problems={[started.spacesError]} /> : null}
         {seed ? (
