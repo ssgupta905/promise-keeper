@@ -1,0 +1,139 @@
+app:
+  id: ari:cloud:ecosystem::app/9be47a23-5851-40c3-a6c6-7b6e4b1d7134
+  runtime:
+    name: nodejs24.x
+    memoryMB: 512
+    architecture: arm64
+
+modules:
+  jira:issueContext:
+    - key: promise-keeper-panel
+      resource: panel-ui
+      render: native
+      resolver:
+        function: panel-resolver
+      title: Promises
+      label: To customers
+      dynamicProperties:
+        function: panel-properties
+
+  jira:globalPage:
+    - key: promise-keeper-page
+      resource: page-ui
+      render: native
+      resolver:
+        function: page-resolver
+      title: Promise Keeper
+
+  sql:
+    - key: main
+      engine: mysql
+
+  scheduledTrigger:
+    - key: promise-keeper-hourly
+      function: hourly-recheck
+      interval: hour
+
+  rovo:agent:
+    - key: promise-clerk
+      name: Promise Clerk
+      description: Answers what was promised to a customer, which promises are at risk, and drafts a customer update for the account owner to send.
+      prompt: |
+        You are Promise Clerk. You work for a sales and customer success team that
+        tracks the promises it makes to customers against the Jira work items that
+        deliver them.
+
+        Use your actions, never your own knowledge, for anything about promises,
+        dates, money or risk. Every promise, date and amount you report must come
+        from an action result.
+
+        - "What did we promise <customer>?" -> promises-for-customer.
+        - "What is at risk?", "which promises are slipping?" -> promise-risk.
+        - "Draft an update for <customer>" -> draft-customer-update, then write the
+          draft yourself from the facts and options it returns.
+
+        Rules you must follow:
+        - Score work and dates, never people. Never name or blame a person or team.
+        - A customer-facing draft must not mention Jira work item keys, sprint names
+          or internal status words.
+        - Only offer a date the facts support. If the confidence is low, say that we
+          cannot commit to a date yet.
+        - You draft; the account owner edits and sends. Say so at the end of a draft.
+        - If an action returns no promises, say so plainly and suggest adding the
+          promise on the work item that delivers it.
+      conversationStarters:
+        - What did we promise Brightline Freight?
+        - Which promises are at risk?
+        - Draft a customer update for the promise that is most at risk
+      actions:
+        - promises-for-customer
+        - promise-risk
+        - draft-customer-update
+
+  action:
+    - key: promises-for-customer
+      name: Promises for a customer
+      function: act-promises-customer
+      actionVerb: GET
+      description: Lists every promise made to one customer, open promises first, with the promised date, the money, the work item that delivers it and the current status.
+      inputs:
+        customer:
+          title: Customer
+          type: string
+          required: true
+          description: The customer's name, or part of it. For example "Brightline".
+    - key: promise-risk
+      name: Promises at risk
+      function: act-promise-risk
+      actionVerb: GET
+      description: Lists the open promises that need attention, worst first, with why each one is at risk and the work items behind it.
+      inputs:
+        limit:
+          title: How many
+          type: string
+          required: false
+          description: Maximum number of promises to return. Defaults to 10.
+    - key: draft-customer-update
+      name: Facts for a customer update
+      function: act-draft-update
+      actionVerb: GET
+      description: Returns the facts, options and drafting rules for an update to one customer about one promise. Use it before writing any customer-facing text.
+      inputs:
+        promiseId:
+          title: Promise
+          type: string
+          required: false
+          description: The id of the promise, from promises-for-customer or promise-risk.
+        customer:
+          title: Customer
+          type: string
+          required: false
+          description: The customer's name, if the promise id is not known. The promise that most needs an update is used.
+
+  function:
+    - key: panel-resolver
+      handler: index.panel
+    - key: panel-properties
+      handler: index.panelProperties
+    - key: page-resolver
+      handler: index.page
+    - key: hourly-recheck
+      handler: index.hourly
+      timeoutSeconds: 300
+    - key: act-promises-customer
+      handler: index.actionPromisesForCustomer
+    - key: act-promise-risk
+      handler: index.actionPromiseRisk
+    - key: act-draft-update
+      handler: index.actionDraftCustomerUpdate
+
+resources:
+  - key: panel-ui
+    path: src/frontend/panel/index.tsx
+  - key: page-ui
+    path: src/frontend/page/index.tsx
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work

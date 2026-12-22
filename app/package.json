@@ -1,0 +1,24 @@
+{
+  "name": "promise-keeper",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Every promise sales makes, tied to the work that keeps it.",
+  "scripts": {
+    "test": "jest",
+    "typecheck": "tsc --noEmit -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@forge/api": "^5.1.0",
+    "@forge/bridge": "^7.0.0",
+    "@forge/react": "^12.0.0",
+    "@forge/resolver": "^2.0.0",
+    "@forge/sql": "^2.0.0",
+    "react": "^18.2.0"
+  },
+  "devDependencies": {
+    "@types/jest": "^29.5.12",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.2.5",
+    "typescript": "~5.6.3"
+  }
+}
